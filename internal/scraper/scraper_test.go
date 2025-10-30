@@ -5,9 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sirupsen/logrus"
+	"github.com/yourusername/torrent-rss/internal/config"
+	"github.com/yourusername/torrent-rss/internal/models"
 )
 
 // Mock HTML for testing parser functionality
@@ -552,5 +557,672 @@ func ExampleParser() {
 		if i < len(magnets) {
 			fmt.Printf("     Magnet: %s\n", magnets[i])
 		}
+	}
+}
+
+// ==================== SCRAPER TESTS ====================
+
+// Mock HTML with more detailed torrent information
+const detailedTorrentHTML = `
+<!DOCTYPE html>
+<html>
+<body>
+    <table class="torrent-list">
+        <tbody>
+            <tr class="torrent-row">
+                <td class="name">
+                    <a href="/torrent/12345" class="title-link">Ubuntu 22.04 LTS ISO</a>
+                </td>
+                <td class="links">
+                    <a href="magnet:?xt=urn:btih:abc123def456" class="magnet-link">Magnet</a>
+                </td>
+                <td class="date">2024-01-15 10:30:00</td>
+                <td class="size">3.5 GB</td>
+                <td class="seeders">150</td>
+                <td class="leechers">25</td>
+            </tr>
+            <tr class="torrent-row">
+                <td class="name">
+                    <a href="/torrent/67890" class="title-link">Windows 11 ISO</a>
+                </td>
+                <td class="links">
+                    <a href="magnet:?xt=urn:btih:ghi789jkl012" class="magnet-link">Magnet</a>
+                </td>
+                <td class="date">2024-01-14 15:45:00</td>
+                <td class="size">5.2 GB</td>
+                <td class="seeders">200</td>
+                <td class="leechers">50</td>
+            </tr>
+            <tr class="torrent-row">
+                <td class="name">
+                    <a href="/torrent/11111" class="title-link">MacOS Ventura</a>
+                </td>
+                <td class="links">
+                    <a href="magnet:?xt=urn:btih:mno345pqr678" class="magnet-link">Magnet</a>
+                </td>
+                <td class="date">2024-01-13 09:15:00</td>
+                <td class="size">12.8 GB</td>
+                <td class="seeders">75</td>
+                <td class="leechers">10</td>
+            </tr>
+            <tr class="torrent-row">
+                <td class="name">
+                    <a href="/torrent/22222" class="title-link">Debian 12 Server Edition</a>
+                </td>
+                <td class="links">
+                    <a href="magnet:?xt=urn:btih:stu901vwx234" class="magnet-link">Magnet</a>
+                </td>
+                <td class="date">2024-01-12 20:00:00</td>
+                <td class="size">700 MB</td>
+                <td class="seeders">100</td>
+                <td class="leechers">15</td>
+            </tr>
+        </tbody>
+    </table>
+</body>
+</html>
+`
+
+// createTestSiteConfig creates a site config for testing
+func createTestSiteConfig(url string, patterns []string) config.SiteConfig {
+	cfg := config.SiteConfig{
+		Name:             "TestSite",
+		URL:              url,
+		Enabled:          true,
+		Patterns:         patterns,
+		Selector:         "tr.torrent-row",
+		TitleSelector:    "td.name a",
+		LinkSelector:     "td.name a",
+		MagnetSelector:   "a.magnet-link",
+		DateSelector:     "td.date",
+		SizeSelector:     "td.size",
+		SeedersSelector:  "td.seeders",
+		LeechersSelector: "td.leechers",
+	}
+
+	// Compile patterns
+	cfg.CompiledPatterns = make([]*regexp.Regexp, 0, len(patterns))
+	for _, pattern := range patterns {
+		re := regexp.MustCompile(pattern)
+		cfg.CompiledPatterns = append(cfg.CompiledPatterns, re)
+	}
+
+	return cfg
+}
+
+// TestScraperNew tests the scraper constructor
+func TestScraperNew(t *testing.T) {
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel) // Quiet for tests
+
+	scraper := New(cfg, logger)
+	if scraper == nil {
+		t.Fatal("Expected scraper to be created, got nil")
+	}
+	if scraper.httpClient == nil {
+		t.Error("Expected httpClient to be initialized")
+	}
+	if scraper.parser == nil {
+		t.Error("Expected parser to be initialized")
+	}
+	if scraper.logger == nil {
+		t.Error("Expected logger to be initialized")
+	}
+	if scraper.config == nil {
+		t.Error("Expected config to be set")
+	}
+}
+
+// TestScraperNewWithNilLogger tests that scraper handles nil logger
+func TestScraperNewWithNilLogger(t *testing.T) {
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+
+	scraper := New(cfg, nil)
+	if scraper == nil {
+		t.Fatal("Expected scraper to be created, got nil")
+	}
+	if scraper.logger == nil {
+		t.Error("Expected logger to be initialized even when nil passed")
+	}
+}
+
+// TestScraperScrapeSuccess tests successful scraping
+func TestScraperScrapeSuccess(t *testing.T) {
+	// Create test server
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(detailedTorrentHTML))
+	}))
+	defer server.Close()
+
+	// Create scraper
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel)
+	scraper := New(cfg, logger)
+
+	// Create site config with no pattern filters (match all)
+	siteConfig := createTestSiteConfig(server.URL, []string{"(?i).*"})
+
+	// Scrape
+	ctx := context.Background()
+	items, err := scraper.Scrape(ctx, siteConfig)
+	if err != nil {
+		t.Fatalf("Expected successful scrape, got error: %v", err)
+	}
+
+	// Verify results
+	if len(items) != 4 {
+		t.Fatalf("Expected 4 items, got %d", len(items))
+	}
+
+	// Check first item
+	first := items[0]
+	if first.Title != "Ubuntu 22.04 LTS ISO" {
+		t.Errorf("Expected title 'Ubuntu 22.04 LTS ISO', got '%s'", first.Title)
+	}
+	if !strings.Contains(first.Link, "/torrent/12345") {
+		t.Errorf("Expected link to contain '/torrent/12345', got '%s'", first.Link)
+	}
+	if !strings.HasPrefix(first.MagnetURL, "magnet:") {
+		t.Errorf("Expected magnet URL, got '%s'", first.MagnetURL)
+	}
+	if first.Site != "TestSite" {
+		t.Errorf("Expected site 'TestSite', got '%s'", first.Site)
+	}
+	if first.Size != "3.5 GB" {
+		t.Errorf("Expected size '3.5 GB', got '%s'", first.Size)
+	}
+	if first.Seeders != 150 {
+		t.Errorf("Expected 150 seeders, got %d", first.Seeders)
+	}
+	if first.Leechers != 25 {
+		t.Errorf("Expected 25 leechers, got %d", first.Leechers)
+	}
+	if first.GUID == "" {
+		t.Error("Expected GUID to be set")
+	}
+}
+
+// TestScraperPatternMatching tests pattern filtering
+func TestScraperPatternMatching(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(detailedTorrentHTML))
+	}))
+	defer server.Close()
+
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel)
+	scraper := New(cfg, logger)
+
+	t.Run("MatchSinglePattern", func(t *testing.T) {
+		// Only match Ubuntu
+		siteConfig := createTestSiteConfig(server.URL, []string{"(?i)ubuntu"})
+		ctx := context.Background()
+		items, err := scraper.Scrape(ctx, siteConfig)
+		if err != nil {
+			t.Fatalf("Expected successful scrape, got error: %v", err)
+		}
+		if len(items) != 1 {
+			t.Fatalf("Expected 1 item matching 'ubuntu', got %d", len(items))
+		}
+		if !strings.Contains(strings.ToLower(items[0].Title), "ubuntu") {
+			t.Errorf("Expected Ubuntu in title, got '%s'", items[0].Title)
+		}
+	})
+
+	t.Run("MatchMultiplePatterns", func(t *testing.T) {
+		// Match Ubuntu OR Windows
+		siteConfig := createTestSiteConfig(server.URL, []string{"(?i)ubuntu", "(?i)windows"})
+		ctx := context.Background()
+		items, err := scraper.Scrape(ctx, siteConfig)
+		if err != nil {
+			t.Fatalf("Expected successful scrape, got error: %v", err)
+		}
+		if len(items) != 2 {
+			t.Fatalf("Expected 2 items matching patterns, got %d", len(items))
+		}
+	})
+
+	t.Run("NoMatches", func(t *testing.T) {
+		// Match something that doesn't exist
+		siteConfig := createTestSiteConfig(server.URL, []string{"(?i)nonexistent"})
+		ctx := context.Background()
+		items, err := scraper.Scrape(ctx, siteConfig)
+		if err != nil {
+			t.Fatalf("Expected successful scrape with no matches, got error: %v", err)
+		}
+		if len(items) != 0 {
+			t.Fatalf("Expected 0 items matching 'nonexistent', got %d", len(items))
+		}
+	})
+
+	t.Run("ComplexPattern", func(t *testing.T) {
+		// Match items with numbers in the title
+		siteConfig := createTestSiteConfig(server.URL, []string{"(?i)\\d+"})
+		ctx := context.Background()
+		items, err := scraper.Scrape(ctx, siteConfig)
+		if err != nil {
+			t.Fatalf("Expected successful scrape, got error: %v", err)
+		}
+		// Ubuntu 22.04, Windows 11, Debian 12 should match
+		if len(items) != 3 {
+			t.Fatalf("Expected 3 items with numbers, got %d", len(items))
+		}
+	})
+}
+
+// TestScraperMissingOptionalFields tests handling of missing optional fields
+func TestScraperMissingOptionalFields(t *testing.T) {
+	minimalHTML := `
+	<html>
+	<body>
+		<table>
+			<tr class="torrent-row">
+				<td class="name">
+					<a href="/torrent/1">Test Torrent</a>
+				</td>
+			</tr>
+		</table>
+	</body>
+	</html>
+	`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(minimalHTML))
+	}))
+	defer server.Close()
+
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel)
+	scraper := New(cfg, logger)
+
+	// Config without optional selectors
+	siteConfig := config.SiteConfig{
+		Name:          "TestSite",
+		URL:           server.URL,
+		Enabled:       true,
+		Patterns:      []string{"(?i).*"},
+		Selector:      "tr.torrent-row",
+		TitleSelector: "td.name a",
+		LinkSelector:  "td.name a",
+		// No magnet, date, size, seeders, leechers
+	}
+	siteConfig.CompiledPatterns = []*regexp.Regexp{regexp.MustCompile("(?i).*")}
+
+	ctx := context.Background()
+	items, err := scraper.Scrape(ctx, siteConfig)
+	if err != nil {
+		t.Fatalf("Expected successful scrape, got error: %v", err)
+	}
+
+	if len(items) != 1 {
+		t.Fatalf("Expected 1 item, got %d", len(items))
+	}
+
+	item := items[0]
+	if item.Title != "Test Torrent" {
+		t.Errorf("Expected title 'Test Torrent', got '%s'", item.Title)
+	}
+	if item.MagnetURL != "" {
+		t.Errorf("Expected empty magnet URL, got '%s'", item.MagnetURL)
+	}
+	if item.Size != "" {
+		t.Errorf("Expected empty size, got '%s'", item.Size)
+	}
+	if item.Seeders != 0 {
+		t.Errorf("Expected 0 seeders, got %d", item.Seeders)
+	}
+	if item.Leechers != 0 {
+		t.Errorf("Expected 0 leechers, got %d", item.Leechers)
+	}
+}
+
+// TestScraperInvalidSelectors tests handling of invalid selectors
+func TestScraperInvalidSelectors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(detailedTorrentHTML))
+	}))
+	defer server.Close()
+
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel)
+	scraper := New(cfg, logger)
+
+	t.Run("InvalidMainSelector", func(t *testing.T) {
+		siteConfig := createTestSiteConfig(server.URL, []string{"(?i).*"})
+		siteConfig.Selector = "tr.nonexistent"
+
+		ctx := context.Background()
+		items, err := scraper.Scrape(ctx, siteConfig)
+		if err != nil {
+			t.Fatalf("Expected no error, got: %v", err)
+		}
+		if len(items) != 0 {
+			t.Errorf("Expected 0 items for invalid selector, got %d", len(items))
+		}
+	})
+
+	t.Run("InvalidTitleSelector", func(t *testing.T) {
+		siteConfig := createTestSiteConfig(server.URL, []string{"(?i).*"})
+		siteConfig.TitleSelector = "td.nonexistent"
+
+		ctx := context.Background()
+		items, err := scraper.Scrape(ctx, siteConfig)
+		// Should complete but get no items since title is required
+		if err == nil {
+			t.Error("Expected error for missing titles")
+		}
+		if len(items) != 0 {
+			t.Errorf("Expected 0 items when titles can't be extracted, got %d", len(items))
+		}
+	})
+}
+
+// TestScraperContextCancellation tests context cancellation
+func TestScraperContextCancellation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(2 * time.Second)
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(detailedTorrentHTML))
+	}))
+	defer server.Close()
+
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel)
+	scraper := New(cfg, logger)
+
+	siteConfig := createTestSiteConfig(server.URL, []string{"(?i).*"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	_, err := scraper.Scrape(ctx, siteConfig)
+	if err == nil {
+		t.Fatal("Expected error for context cancellation, got nil")
+	}
+	if !strings.Contains(err.Error(), "context") && !strings.Contains(err.Error(), "timeout") {
+		t.Errorf("Expected context/timeout error, got: %v", err)
+	}
+}
+
+// TestScraperMaxResults tests max results limiting
+func TestScraperMaxResults(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(detailedTorrentHTML))
+	}))
+	defer server.Close()
+
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     2, // Limit to 2 results
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel)
+	scraper := New(cfg, logger)
+
+	siteConfig := createTestSiteConfig(server.URL, []string{"(?i).*"})
+
+	ctx := context.Background()
+	items, err := scraper.Scrape(ctx, siteConfig)
+	if err != nil {
+		t.Fatalf("Expected successful scrape, got error: %v", err)
+	}
+
+	if len(items) != 2 {
+		t.Fatalf("Expected 2 items (limited by MaxResults), got %d", len(items))
+	}
+}
+
+// TestScraperGUIDGeneration tests GUID generation
+func TestScraperGUIDGeneration(t *testing.T) {
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel)
+	scraper := New(cfg, logger)
+
+	t.Run("GUIDFromMagnet", func(t *testing.T) {
+		magnetURL := "magnet:?xt=urn:btih:abc123def456&dn=test"
+		link := "http://example.com/torrent/1"
+		guid := scraper.generateGUID(magnetURL, link)
+
+		if guid != "abc123def456" {
+			t.Errorf("Expected GUID 'abc123def456', got '%s'", guid)
+		}
+	})
+
+	t.Run("GUIDFromLink", func(t *testing.T) {
+		magnetURL := ""
+		link := "http://example.com/torrent/1"
+		guid := scraper.generateGUID(magnetURL, link)
+
+		if guid == "" {
+			t.Error("Expected non-empty GUID from link")
+		}
+		// Should be a valid hex string (SHA256 = 64 chars)
+		if len(guid) != 64 {
+			t.Errorf("Expected 64-char hex string, got %d chars: %s", len(guid), guid)
+		}
+	})
+
+	t.Run("ConsistentGUID", func(t *testing.T) {
+		link := "http://example.com/torrent/1"
+		guid1 := scraper.generateGUID("", link)
+		guid2 := scraper.generateGUID("", link)
+
+		if guid1 != guid2 {
+			t.Error("Expected consistent GUIDs for same link")
+		}
+	})
+}
+
+// TestExtractInfoHash tests info hash extraction from magnet URLs
+func TestExtractInfoHash(t *testing.T) {
+	scraper := &Scraper{}
+
+	tests := []struct {
+		name      string
+		magnetURL string
+		expected  string
+	}{
+		{
+			name:      "StandardMagnet",
+			magnetURL: "magnet:?xt=urn:btih:ABC123DEF456&dn=test",
+			expected:  "abc123def456",
+		},
+		{
+			name:      "MagnetWithMultipleParams",
+			magnetURL: "magnet:?xt=urn:btih:1234567890ABCDEF&tr=http://tracker.com&dn=file",
+			expected:  "1234567890abcdef",
+		},
+		{
+			name:      "MagnetWithoutParams",
+			magnetURL: "magnet:?xt=urn:btih:FEDCBA0987654321",
+			expected:  "fedcba0987654321",
+		},
+		{
+			name:      "InvalidMagnet",
+			magnetURL: "http://example.com/not-a-magnet",
+			expected:  "",
+		},
+		{
+			name:      "MagnetWithoutHash",
+			magnetURL: "magnet:?dn=test",
+			expected:  "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := scraper.extractInfoHash(tt.magnetURL)
+			if result != tt.expected {
+				t.Errorf("Expected '%s', got '%s'", tt.expected, result)
+			}
+		})
+	}
+}
+
+// TestMakeAbsoluteURL tests URL absolutization
+func TestMakeAbsoluteURL(t *testing.T) {
+	scraper := &Scraper{}
+
+	tests := []struct {
+		name     string
+		link     string
+		baseURL  string
+		expected string
+	}{
+		{
+			name:     "AlreadyAbsolute",
+			link:     "http://example.com/torrent/1",
+			baseURL:  "http://site.com",
+			expected: "http://example.com/torrent/1",
+		},
+		{
+			name:     "RootRelative",
+			link:     "/torrent/1",
+			baseURL:  "http://example.com/page",
+			expected: "http://example.com/torrent/1",
+		},
+		{
+			name:     "ProtocolRelative",
+			link:     "//cdn.example.com/file",
+			baseURL:  "https://example.com",
+			expected: "https://cdn.example.com/file",
+		},
+		{
+			name:     "HTTPSBase",
+			link:     "/torrent/1",
+			baseURL:  "https://example.com/search",
+			expected: "https://example.com/torrent/1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := scraper.makeAbsoluteURL(tt.link, tt.baseURL)
+			if result != tt.expected {
+				t.Errorf("Expected '%s', got '%s'", tt.expected, result)
+			}
+		})
+	}
+}
+
+// TestParseInt tests integer parsing with formatting
+func TestParseInt(t *testing.T) {
+	scraper := &Scraper{}
+
+	tests := []struct {
+		name     string
+		input    string
+		expected int
+		wantErr  bool
+	}{
+		{"SimpleNumber", "123", 123, false},
+		{"WithCommas", "1,234", 1234, false},
+		{"WithSpaces", "1 234", 1234, false},
+		{"Mixed", "1,234.56", 123456, false},
+		{"NoDigits", "abc", 0, true},
+		{"Empty", "", 0, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := scraper.parseInt(tt.input)
+			if tt.wantErr {
+				if err == nil {
+					t.Error("Expected error, got nil")
+				}
+			} else {
+				if err != nil {
+					t.Errorf("Expected no error, got: %v", err)
+				}
+				if result != tt.expected {
+					t.Errorf("Expected %d, got %d", tt.expected, result)
+				}
+			}
+		})
+	}
+}
+
+// TestScraperImplementsInterface tests that Scraper implements models.Scraper
+func TestScraperImplementsInterface(t *testing.T) {
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel)
+
+	var _ models.Scraper = New(cfg, logger)
+}
+
+// TestScraperHTTPError tests handling of HTTP errors
+func TestScraperHTTPError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte("Internal Server Error"))
+	}))
+	defer server.Close()
+
+	cfg := &config.ScrapingConfig{
+		TimeoutSeconds: 10,
+		UserAgent:      "TestAgent/1.0",
+		MaxResults:     100,
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.ErrorLevel)
+	scraper := New(cfg, logger)
+
+	siteConfig := createTestSiteConfig(server.URL, []string{"(?i).*"})
+
+	ctx := context.Background()
+	_, err := scraper.Scrape(ctx, siteConfig)
+	if err == nil {
+		t.Fatal("Expected error for HTTP 500, got nil")
 	}
 }

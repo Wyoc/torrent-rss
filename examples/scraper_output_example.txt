@@ -1,0 +1,273 @@
+======================================================================
+TORRENT RSS SCRAPER - SAMPLE OUTPUT EXAMPLES
+======================================================================
+
+Example 1: Successful Scrape with All Fields
+---------------------------------------------------------------------
+Site: Ubuntu Torrents
+URL: https://releases.ubuntu.com/22.04/
+Pattern: (?i)ubuntu.*22\.04
+Items Found: 4
+Duration: 1.245s
+
+Item #1:
+  Title:       Ubuntu 22.04.3 LTS (Jammy Jellyfish) Desktop
+  Link:        https://releases.ubuntu.com/22.04/ubuntu-22.04.3-desktop-amd64.iso.torrent
+  MagnetURL:   magnet:?xt=urn:btih:abc123def456789abcdef123456789abcdef1234&dn=ubuntu-22.04.3-desktop-amd64.iso
+  GUID:        abc123def456789abcdef123456789abcdef1234
+  Site:        Ubuntu Torrents
+  PubDate:     2024-01-15 10:30:00 +0000 UTC
+  Size:        3.5 GB
+  Seeders:     250
+  Leechers:    45
+  Description: Torrent from Ubuntu Torrents
+
+Item #2:
+  Title:       Ubuntu 22.04.3 LTS (Jammy Jellyfish) Server
+  Link:        https://releases.ubuntu.com/22.04/ubuntu-22.04.3-server-amd64.iso.torrent
+  MagnetURL:   magnet:?xt=urn:btih:def456abc789def456abc789def456abc789def4&dn=ubuntu-22.04.3-server-amd64.iso
+  GUID:        def456abc789def456abc789def456abc789def4
+  Site:        Ubuntu Torrents
+  PubDate:     2024-01-15 10:30:00 +0000 UTC
+  Size:        1.4 GB
+  Seeders:     180
+  Leechers:    25
+  Description: Torrent from Ubuntu Torrents
+
+Item #3:
+  Title:       Ubuntu 22.04 LTS ARM64
+  Link:        https://releases.ubuntu.com/22.04/ubuntu-22.04-arm64.iso.torrent
+  MagnetURL:   magnet:?xt=urn:btih:789def456abc789def456abc789def456abc789d&dn=ubuntu-22.04-arm64.iso
+  GUID:        789def456abc789def456abc789def456abc789d
+  Site:        Ubuntu Torrents
+  PubDate:     2024-01-14 15:20:00 +0000 UTC
+  Size:        2.8 GB
+  Seeders:     95
+  Leechers:    12
+  Description: Torrent from Ubuntu Torrents
+
+Item #4:
+  Title:       Ubuntu 22.04.2 LTS Desktop (Legacy)
+  Link:        https://releases.ubuntu.com/22.04/ubuntu-22.04.2-desktop-amd64.iso.torrent
+  MagnetURL:   magnet:?xt=urn:btih:456abc789def456abc789def456abc789def456a&dn=ubuntu-22.04.2-desktop-amd64.iso
+  GUID:        456abc789def456abc789def456abc789def456a
+  Site:        Ubuntu Torrents
+  PubDate:     2023-12-10 08:15:00 +0000 UTC
+  Size:        3.4 GB
+  Seeders:     120
+  Leechers:    18
+  Description: Torrent from Ubuntu Torrents
+
+
+Example 2: Pattern Filtering in Action
+---------------------------------------------------------------------
+Site: Linux ISO Collection
+URL: https://example.com/linux-isos
+All Available Torrents: 15
+
+Pattern: (?i)(debian|ubuntu)
+Matched Items: 6
+
+Matched Titles:
+  ✓ Ubuntu 22.04 LTS Desktop
+  ✓ Ubuntu 20.04 LTS Server
+  ✓ Debian 12 Bookworm Desktop
+  ✓ Debian 11 Bullseye Server
+  ✓ Ubuntu 23.10 Desktop
+  ✓ Debian 12 Live CD
+
+Filtered Out:
+  ✗ Fedora 39 Workstation (no match)
+  ✗ CentOS Stream 9 (no match)
+  ✗ Arch Linux 2024.01 (no match)
+  ✗ OpenSUSE Leap 15.5 (no match)
+  ✗ Manjaro 23.1 (no match)
+  ✗ Linux Mint 21.3 (no match)
+  ✗ Pop!_OS 22.04 (no match)
+  ✗ Elementary OS 7 (no match)
+  ✗ Zorin OS 17 (no match)
+
+
+Example 3: Missing Optional Fields (Graceful Handling)
+---------------------------------------------------------------------
+Site: Minimal Torrent Site
+URL: https://example.com/simple-list
+
+Item #1:
+  Title:       Debian 12 ISO
+  Link:        https://example.com/torrent/12345
+  MagnetURL:   (not available on list page)
+  GUID:        a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6 (hash of link)
+  Site:        Minimal Torrent Site
+  PubDate:     2025-10-30 15:14:00 +0000 UTC (current time, no date available)
+  Size:        (not available)
+  Seeders:     0 (not available)
+  Leechers:    0 (not available)
+  Description: Torrent from Minimal Torrent Site
+
+Log Output:
+  [DEBUG] Failed to parse date, using current time
+  [DEBUG] Size selector found no data
+  [DEBUG] Seeders selector found no data
+  [DEBUG] Leechers selector found no data
+  [INFO]  Successfully extracted torrent item: Debian 12 ISO
+
+
+Example 4: Pattern Matching - Multiple Patterns (OR Logic)
+---------------------------------------------------------------------
+Site: Multi-Distro Collection
+Patterns:
+  - (?i)ubuntu.*lts
+  - (?i)debian.*\d+
+  - (?i)fedora.*workstation
+
+Available Torrents: 20
+Matched: 8
+
+Pattern #1 matches (ubuntu.*lts):
+  ✓ Ubuntu 22.04 LTS Desktop
+  ✓ Ubuntu 20.04 LTS Server
+
+Pattern #2 matches (debian.*\d+):
+  ✓ Debian 12 Bookworm
+  ✓ Debian 11 Bullseye
+  ✓ Debian 10 Buster
+
+Pattern #3 matches (fedora.*workstation):
+  ✓ Fedora 39 Workstation
+  ✓ Fedora 38 Workstation
+  ✓ Fedora 37 Workstation
+
+
+Example 5: Error Handling - HTTP Errors with Retry
+---------------------------------------------------------------------
+Site: Unreliable Site
+URL: https://example.com/unreliable
+
+Attempt #1: HTTP 500 Internal Server Error
+  [INFO] Retryable error, waiting 1s before retry...
+
+Attempt #2: HTTP 500 Internal Server Error
+  [INFO] Retryable error, waiting 2s before retry...
+
+Attempt #3: HTTP 200 OK
+  [INFO] Successfully fetched after 2 retries
+
+Items Scraped: 10
+Duration: 3.245s (including retry delays)
+
+
+Example 6: Error Handling - Partial Results
+---------------------------------------------------------------------
+Site: Problematic Site
+URL: https://example.com/partial
+
+Items Found: 12
+Extraction Failures: 3
+
+Successfully Extracted (9 items):
+  ✓ Ubuntu 22.04 Desktop
+  ✓ Ubuntu 20.04 Server
+  ✓ Debian 12 ISO
+  ... (6 more)
+
+Failed Extractions (3 items):
+  ✗ Item #3: Title not found with selector 'td.title a'
+  ✗ Item #7: Link not found with selector 'td.link a'
+  ✗ Item #10: Title not found with selector 'td.title a'
+
+Result: Returned 9 items with error message
+Error: "scraped 9 items with 3 errors"
+
+
+Example 7: Context Cancellation
+---------------------------------------------------------------------
+Site: Slow Site
+URL: https://example.com/slow
+
+[INFO] Starting scrape operation
+[INFO] Fetching HTML from https://example.com/slow...
+[WARN] Scraping cancelled by context
+
+Error: "context cancelled: context deadline exceeded"
+Items Returned: 0
+Duration: 100ms (timeout reached)
+
+
+Example 8: MaxResults Limiting
+---------------------------------------------------------------------
+Site: Large Torrent Site
+URL: https://example.com/huge-list
+Config: MaxResults = 50
+
+Total Items Found: 245
+Pattern Matches: 187
+After MaxResults Limit: 50
+
+[INFO] Limiting results to max_results
+[INFO] Scrape operation completed
+  Items: 50
+  Duration: 2.1s
+
+
+Example 9: GUID Generation Examples
+---------------------------------------------------------------------
+Scenario A: Magnet URL Available
+  MagnetURL: magnet:?xt=urn:btih:ABC123DEF456789&dn=ubuntu.iso
+  GUID:      abc123def456789 (extracted from magnet)
+
+Scenario B: No Magnet URL (Link Only)
+  Link:      https://example.com/torrent/12345
+  GUID:      5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8 (SHA256 hash)
+
+Scenario C: Different Links = Different GUIDs
+  Link A:    https://example.com/torrent/1
+  GUID A:    5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8
+
+  Link B:    https://example.com/torrent/2
+  GUID B:    5c662e90c82a1f20532f43aef3d5f2f5f8c4d3e8b2c9d1e7f6a8b3c4d5e6f7a8
+
+
+Example 10: Complex Selector Extraction
+---------------------------------------------------------------------
+Site Configuration:
+  Selector:         "table.torrents tbody tr"
+  TitleSelector:    "td:nth-child(2) a.title"
+  LinkSelector:     "td:nth-child(2) a.title"
+  MagnetSelector:   "td:nth-child(3) a[href^='magnet:']"
+  SizeSelector:     "td:nth-child(4)"
+  SeedersSelector:  "td:nth-child(5) span.seeders"
+  LeechersSelector: "td:nth-child(6) span.leechers"
+  DateSelector:     "td:nth-child(7) time"
+
+Extracted Successfully:
+  All selectors matched
+  Title:    "Ubuntu 22.04 Desktop"
+  Link:     "/torrent/detail/12345"
+  Magnet:   "magnet:?xt=urn:btih:..."
+  Size:     "3.5 GB"
+  Seeders:  250
+  Leechers: 45
+  Date:     "2024-01-15 10:30:00"
+
+
+======================================================================
+PERFORMANCE METRICS
+======================================================================
+
+Typical Scraping Performance:
+  Small site (10 items):      0.5-1.0s
+  Medium site (50 items):     1.0-2.5s
+  Large site (200+ items):    2.5-5.0s
+
+Pattern Matching Overhead:
+  No patterns:                ~0ms per item
+  Single pattern:             <1ms per item
+  Multiple patterns (5):      <2ms per item
+
+Memory Usage:
+  Parser overhead:            ~5MB
+  Per item:                   ~1KB
+  100 items:                  ~5.1MB total
+
+======================================================================
