@@ -1,0 +1,71 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+coverage.html
+coverage.xml
+
+# Go workspace file
+go.work
+
+# Build directory
+build/
+dist/
+
+# Binary name
+torrent-rss
+torrent-rss-*
+
+# Dependency directories
+vendor/
+
+# IDE and editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+.claude/
+
+# Configuration files (user-specific)
+configs/config.yaml
+
+# Keep example config
+!configs/config.example.yaml
+
+# Log files
+*.log
+logs/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Docker volumes
+data/
+
+# Environment files
+.env
+.env.local
+
+# Debugging
+debug
+__debug_bin
+
+# Database files (if added later)
+*.db
+*.sqlite
+*.sqlite3
+
+# Cache directories
+.cache/

@@ -1,0 +1,60 @@
+# Git files
+.git/
+.gitignore
+.gitattributes
+
+# IDE and editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Documentation
+README.md
+LICENSE
+*.md
+!.claude/claude.md
+
+# Build artifacts
+build/
+dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test files
+*_test.go
+*.test
+coverage.out
+coverage.html
+
+# Configuration (will be mounted)
+configs/config.yaml
+
+# Docker files (not needed in image)
+docker-compose.yml
+.dockerignore
+Dockerfile
+docker/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.log
+
+# CI/CD files
+.github/
+.gitlab-ci.yml
+.travis.yml
+
+# Dependencies (will be downloaded in build)
+vendor/
+
+# Environment files
+.env
+.env.*

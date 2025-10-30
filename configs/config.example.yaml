@@ -1,0 +1,172 @@
+# Torrent RSS Service Configuration Example
+# Copy this file to config.yaml and customize for your needs
+
+# Server configuration
+server:
+  # Port to listen on
+  port: 8080
+
+  # HTTP server timeouts (in seconds)
+  read_timeout: 30
+  write_timeout: 30
+
+  # Enable verbose logging
+  debug: false
+
+# Scraping configuration
+scraping:
+  # How often to scrape sites (in minutes)
+  interval_minutes: 30
+
+  # HTTP request timeout (in seconds)
+  timeout_seconds: 15
+
+  # User agent for HTTP requests
+  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+  # Maximum number of results to keep in cache
+  max_results: 100
+
+  # Cache expiration time (in hours)
+  cache_expiration_hours: 48
+
+  # Number of concurrent scrapers
+  concurrent_scrapers: 3
+
+# RSS feed configuration
+rss:
+  # RSS feed title
+  title: "Torrent RSS Feed"
+
+  # RSS feed description
+  description: "Aggregated torrent feed from multiple sources"
+
+  # RSS feed link (your service URL)
+  link: "http://localhost:8080"
+
+  # Maximum items per feed
+  max_items: 50
+
+# Torrent sites configuration
+sites:
+  # RARGB - Main torrent listing
+  - name: "RARGB"
+    url: "https://rargb.to/torrents.php"
+    enabled: true
+
+    # Regex patterns to match torrent titles (case-insensitive)
+    patterns:
+      - "(?i).*"  # Match all torrents (customize as needed)
+      # - "(?i)1080p"                    # HD videos
+      # - "(?i)season\\s+\\d{2}"         # TV show seasons
+
+    # CSS selectors for RARGB table structure
+    selector: "table.lista2t tr.lista2"
+    title_selector: "td:nth-child(2) a"
+    link_selector: "td:nth-child(2) a"
+    magnet_selector: "a[href^='magnet:']"
+    date_selector: "td:nth-child(3)"
+    size_selector: "td:nth-child(4)"
+    seeders_selector: "td:nth-child(5)"
+    leechers_selector: "td:nth-child(6)"
+
+    # RARGB requires visiting detail pages for magnet links
+    fetch_magnet_from_details: true
+
+  # Example Site - Generic torrent site with table layout
+  - name: "Example Torrent Site"
+    url: "https://example-torrents.com/recent"
+    enabled: false  # Set to true to enable
+
+    # Regex patterns to match torrent titles (case-insensitive)
+    patterns:
+      - "(?i)ubuntu.*iso"          # Matches Ubuntu ISO files
+      - "(?i)debian.*\\d{2}"       # Matches Debian with version numbers
+      - "(?i)linux.*mint"          # Matches Linux Mint
+
+    # CSS selectors for scraping (adjust based on site structure)
+    # Main container selector (each match = one torrent)
+    selector: "table.torrent-list tr"
+
+    # Title selector (relative to main selector)
+    title_selector: "td.name a"
+
+    # Link selector for details page (relative to main selector)
+    link_selector: "td.name a"
+
+    # Magnet link selector (relative to main selector)
+    magnet_selector: "a[href^='magnet:']"
+
+    # Optional: Date selector
+    date_selector: "td.date"
+
+    # Optional: Size selector
+    size_selector: "td.size"
+
+    # Optional: Seeders selector
+    seeders_selector: "td.seeders"
+
+  # Example Site 2 - Modern torrent site with div layout
+  - name: "Modern Torrents"
+    url: "https://modern-torrents.org/browse"
+    enabled: false
+
+    patterns:
+      - "(?i)1080p.*x264"          # High quality videos
+      - "(?i)web-?dl"              # Web downloads
+      - "(?i)bluray"               # Blu-ray releases
+
+    selector: "div.torrent-item"
+    title_selector: ".torrent-title"
+    link_selector: ".torrent-link"
+    magnet_selector: ".magnet-link"
+    date_selector: ".upload-date"
+    size_selector: ".file-size"
+
+  # Example Site 3 - Search-based scraping
+  - name: "Search Torrents"
+    url: "https://search-torrents.net/search?q=linux"
+    enabled: false
+
+    patterns:
+      - "(?i).*"  # Match everything from this search
+
+    selector: "ul.search-results li"
+    title_selector: "h3.title a"
+    link_selector: "h3.title a"
+    magnet_selector: "a.download-magnet"
+
+  # Example Site 4 - RSS feed passthrough (if site already has RSS)
+  - name: "RSS Feed Site"
+    url: "https://torrents-with-rss.com/rss.xml"
+    enabled: false
+    type: "rss"  # Special type for RSS sources
+
+    patterns:
+      - "(?i)podcast"
+      - "(?i)audio.*book"
+
+  # Add your own sites here
+  # - name: "My Custom Site"
+  #   url: "https://my-torrent-site.com/latest"
+  #   enabled: true
+  #   patterns:
+  #     - "(?i)your.*pattern"
+  #   selector: "your.selector"
+  #   title_selector: ".title"
+  #   link_selector: ".link"
+  #   magnet_selector: ".magnet"
+
+# Logging configuration
+logging:
+  # Log level: debug, info, warn, error
+  level: "info"
+
+  # Log format: text, json
+  format: "text"
+
+  # Log output: stdout, file
+  output: "stdout"
+
+  # Log file path (if output is file)
+  file: "/var/log/torrent-rss.log"
