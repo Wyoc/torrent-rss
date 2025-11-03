@@ -6,9 +6,15 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/sirupsen/logrus"
+	"github.com/yourusername/torrent-rss/internal/cache"
 	"github.com/yourusername/torrent-rss/internal/config"
+	"github.com/yourusername/torrent-rss/internal/orchestrator"
+	"github.com/yourusername/torrent-rss/internal/rss"
+	"github.com/yourusername/torrent-rss/internal/scheduler"
+	"github.com/yourusername/torrent-rss/internal/scraper"
 	"github.com/yourusername/torrent-rss/internal/server"
 )
 
@@ -40,8 +46,54 @@ func main() {
 		logger.Debug("Debug mode enabled")
 	}
 
+	// Create cache
+	logger.Info("Initializing cache")
+	torrentCache := cache.New(
+		cfg.Scraping.MaxResults,
+		time.Duration(cfg.Scraping.CacheExpirationHours)*time.Hour,
+	)
+
+	// Create scraper
+	logger.Info("Initializing scraper")
+	scrapingEngine := scraper.New(&cfg.Scraping, logger)
+
+	// Create orchestrator
+	logger.Info("Initializing orchestrator")
+	orch := orchestrator.New(scrapingEngine, torrentCache, cfg, logger)
+
+	// Create scheduler for periodic scraping
+	scrapeInterval := time.Duration(cfg.Scraping.IntervalMinutes) * time.Minute
+	logger.WithField("interval", scrapeInterval).Info("Initializing scheduler")
+
+	scrapeTask := func(ctx context.Context) error {
+		logger.Info("Running scheduled scrape")
+		result, err := orch.Run(ctx)
+		if err != nil {
+			return err
+		}
+
+		logger.WithFields(logrus.Fields{
+			"total_sites":       result.TotalSites,
+			"successful_sites":  result.SuccessfulSites,
+			"total_items_found": result.TotalItemsFound,
+			"new_items_added":   result.NewItemsAdded,
+			"errors":            len(result.Errors),
+		}).Info("Scheduled scrape completed")
+
+		return nil
+	}
+
+	sched := scheduler.New(scrapeInterval, scrapeTask, logger)
+
+	// Create RSS generator
+	logger.Info("Initializing RSS generator")
+	rssGen := rss.New(&cfg.RSS)
+
 	// Create server
-	srv := server.New(&cfg.Server, logger)
+	logger.WithFields(logrus.Fields{
+		"port": cfg.Server.Port,
+	}).Info("Creating HTTP server")
+	srv := server.New(&cfg.Server, torrentCache, rssGen, logger)
 
 	// Setup context for graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
@@ -51,7 +103,16 @@ func main() {
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 
+	// Start scheduler in goroutine
+	logger.Info("Starting scheduler")
+	go func() {
+		if err := sched.Start(ctx); err != nil && err != context.Canceled {
+			logger.WithError(err).Error("Scheduler error")
+		}
+	}()
+
 	// Start server in goroutine
+	logger.Info("Starting HTTP server")
 	errChan := make(chan error, 1)
 	go func() {
 		if err := srv.Start(ctx); err != nil {
@@ -59,16 +120,20 @@ func main() {
 		}
 	}()
 
+	logger.Info("Application started successfully")
+
 	// Wait for shutdown signal or error
 	select {
 	case sig := <-sigChan:
 		logger.WithField("signal", sig).Info("Received shutdown signal")
 		cancel()
+		// Give components time to shutdown gracefully
+		time.Sleep(2 * time.Second)
 	case err := <-errChan:
 		logger.WithError(err).Fatal("Server error")
 	}
 
-	logger.Info("Server stopped")
+	logger.Info("Application stopped")
 }
 
 // configureLogger sets up the logger based on configuration
